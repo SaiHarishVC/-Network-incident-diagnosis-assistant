@@ -1,14 +1,8 @@
-# Team [XX] - Use Case [YY]: Network Incident Diagnosis Assistant
+Network Incident Diagnosis Assistant
 
 ## 1. Team and Use Case
 
-| Item | Details |
-|---|---|
-| Team number | [XX - replace with your two-digit team number] |
-| Team name | InfraPulse |
-| Members | Sai Harish V.C - Lead / Architecture; Malepati Naga Jaswitha - Backend; Ved Mittal - Network SME |
-| Use case ID and title | [YY] - Network incident diagnosis assistant: playbook-driven diagnosis of branch-to-data-centre loss, WAN packet loss, VLAN authentication failure, DHCP/DNS degradation and firewall-blocked flows |
-| Source repository | [paste your GitHub repo link] |
+Network incident diagnosis assistant: playbook-driven diagnosis of branch-to-data-centre loss, WAN packet loss, VLAN authentication failure, DHCP/DNS degradation and firewall-blocked flows |
 
 ## 2. Problem Statement
 
