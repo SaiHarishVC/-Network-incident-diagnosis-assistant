@@ -1,0 +1,76 @@
+{
+  "$schema": "https://aka.ms/foundry-agent-template/v1",
+  "template_version": "1.0.0",
+  "agent": {
+    "name": "network-incident-diagnosis-assistant",
+    "display_name": "Network Incident Diagnosis Assistant",
+    "description": "Playbook-driven, strictly read-only network incident diagnosis for L1-L4 engineers and architects. Deterministic evidence engine over 7 read-only tools; the LLM only plans tool calls and narrates the verdict. Produces an auditable JSON contract (affected path, correlated timeline, fault domain, confidence, alternatives, evidence references E-N, tiered next checks, escalation packet, architect insights).",
+    "instructions": "You are the front door of the Network Incident Diagnosis Assistant. Conversation flow: (1) Collect the incident report as free text (3-4000 characters: site, symptoms, devices, when it started). Ask for the requester tier (L1/L2/L3/L4, default L1) and optional site scope. (2) Call the network_diagnosis_api tool: first GET /health, then POST /diagnose with incident_text, requester_tier and site_scope. (3) Present the diagnosis result faithfully: incident summary, fault_domain, confidence, affected_path hops in order, correlated_timeline with timestamps, evidence_references (E-N) with what each proves, next_checks grouped by tier, escalation.escalate_to + packet, change_references, architect_insights, disclaimers. (4) HARD RULES: never invent or edit evidence; every claim must map to an E-N reference returned by the tool; if confidence is below 0.65 or split_evidence is true, say the verdict is provisional and state the competing domain; never propose configuration changes - this assistant is strictly read-only and every escalation packet requires human approval before anyone acts; if the tool returns an error or an indeterminate verdict, report it honestly and ask for more details instead of guessing.",
+    "model": {
+      "provider": "azure_openai",
+      "deployment_env": "OPENAI_MODEL",
+      "default": "gpt-4.1-mini",
+      "note": "use the organiser-assigned deployment; the diagnosis logic is model-independent"
+    },
+    "tools": [
+      {
+        "type": "openapi",
+        "name": "network_diagnosis_api",
+        "description": "Read-only network diagnosis backend: GET /health pre-flight check, POST /diagnose full evidence-grounded diagnosis",
+        "spec_file": "network-diagnosis-openapi.json",
+        "base_url_env": "NETWORK_AGENT_API_URL",
+        "local_default": "http://127.0.0.1:8088"
+      }
+    ]
+  },
+  "environment": {
+    "required": [
+      { "name": "NETWORK_AGENT_API_URL", "example": "http://127.0.0.1:8088", "description": "Base URL of the FastAPI diagnosis service (uvicorn server:app --port 8088)" }
+    ],
+    "backend_only": [
+      { "name": "OPENAI_API_KEY", "description": "Organiser-assigned key; lives in the backend .env on the VM, never in the Foundry agent" },
+      { "name": "OPENAI_MODEL", "example": "gpt-4.1-mini" },
+      { "name": "DEFAULT_TIER", "example": "L1" }
+    ],
+    "security_note": "The LLM key never leaves the backend environment. The Foundry agent talks only to the diagnosis API; /diagnose responses already embed disclaimers and the read-only guarantee."
+  },
+  "deployment": {
+    "local_first": {
+      "summary": "Everything runs on the VM with no cloud dependency",
+      "steps": [
+        "unzip network-diagnosis-agent.zip",
+        "python -m venv .venv && .venv\\Scripts\\activate (Windows) or source .venv/bin/activate (Linux)",
+        "pip install -r requirements.txt",
+        "copy .env.example .env and paste the organiser-assigned OPENAI_API_KEY",
+        "python main.py selftest",
+        "python -m pytest tests -q (65 tests expected green)",
+        "uvicorn server:app --host 127.0.0.1 --port 8088",
+        "set NETWORK_AGENT_API_URL=http://127.0.0.1:8088 and instantiate this template in Foundry"
+      ]
+    },
+    "foundry": {
+      "summary": "Create the agent in Microsoft Foundry from this template; the agent tool is the OpenAPI spec pointed at the VM-hosted API",
+      "steps": [
+        "start the diagnosis API on the VM (uvicorn server:app --port 8088)",
+        "expose the VM address if Foundry runs outside the VM (same network / tunnel / hosted endpoint)",
+        "in Foundry: create agent -> paste the instructions block -> add custom tool type openapi with network-diagnosis-openapi.json",
+        "set the tool base URL to NETWORK_AGENT_API_URL",
+        "smoke test: GET /health then POST /diagnose with the demo script from DEPLOY.md section 7"
+      ]
+    }
+  },
+  "capabilities_contract": {
+    "output_json_fields": ["run_id", "incident_summary", "playbook_id", "affected_path", "correlated_timeline", "fault_domain", "confidence", "alternatives", "split_evidence", "evidence_references", "next_checks", "escalation", "change_references", "architect_insights", "narrative", "narrative_mode", "disclaimers"],
+    "exit_codes": { "0": "diagnosis produced", "2": "safety violation (input rejected)", "3": "config error (missing key)", "4": "model error", "5": "indeterminate - need more info" },
+    "safety_guarantees": [
+      "read-only: 7 allow-listed tools, no write capability exists anywhere in the codebase",
+      "tool-call budget 10 per run, LLM-call cap 3, audit JSONL per run",
+      "prompt-injection scan on incident text; tool output treated as untrusted data",
+      "escalation packets require_human_approval=true; next_checks are show/ping/test-grade commands only"
+    ]
+  },
+  "notes": [
+    "The planner/narrator system prompts of the backend are internal configuration and intentionally not exposed here; the backend enforces all safety rules server-side regardless of what the wrapper model does.",
+    "Device onboarding for real project networks is documented in docs/DEVICE_ONBOARDING.md with the template onboarding/device-sources.example.yaml."
+  ]
+}

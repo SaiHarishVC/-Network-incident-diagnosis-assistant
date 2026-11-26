@@ -1,0 +1,1 @@
+{"incident_text": "Since around 10:05 ports on BR-EAST-SW-02 stay unauthorized, VLAN 120 users cannot log in and we see RADIUS timeouts on the switch.", "requester_tier": "L2", "site_scope": "BR-EAST"}

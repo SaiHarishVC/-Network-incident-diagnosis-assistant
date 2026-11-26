@@ -1,0 +1,138 @@
+# =====================================================================
+# Per-project device onboarding template
+# ---------------------------------------------------------------------
+# The 7 diagnosis tools (get_topology, get_device_logs, get_interface_stats,
+# get_routing_state, get_firewall_logs, get_dhcp_dns_status,
+# get_recent_changes) are a FIXED CONTRACT. The hackathon build implements
+# them over tools/synthetic_data.py. When this agent is onboarded to a real
+# project network, only the DATA LAYER changes: an adapter implements the
+# same 7 functions against the project's real sources and consumes this file.
+# Nothing in app/, engine/, retrieval/ or knowledge/ changes.
+#
+# How to use: copy this file to onboarding/<project>-sources.yaml, fill in
+# every value, then hand it to the adapter implementer + security review.
+# =====================================================================
+
+project:
+  name: "PROJECT-X"                      # replace with the real project name
+  description: "Branch WAN + access-layer network for Project-X"
+  agent_mode: "read_only"                # NEVER set anything else
+
+# ---------------------------------------------------------------------
+# 1. SITES = the agent's access-control boundary.
+#    A diagnosis run can only touch devices inside the requested site scope.
+# ---------------------------------------------------------------------
+sites:
+  - name: "BR-EAST"
+    type: "branch"
+    wan_circuit: "CIR-4471"              # provider circuit ID, used by PB-001
+    serves: ["BR-EAST"]
+  - name: "DC-NORTH"
+    type: "data_centre"
+
+# ---------------------------------------------------------------------
+# 2. DEVICES = the inventory the planner may reference.
+#    family drives which adapter/commands the evidence collector uses.
+# ---------------------------------------------------------------------
+devices:
+  - name: "BR-EAST-RTR-01"
+    site: "BR-EAST"
+    role: "branch router"
+    family: "cisco_ios_xe"               # see FAMILY NOTES in DEVICE_ONBOARDING.md
+    mgmt: ["ssh_cli", "snmp_v3"]
+  - name: "BR-EAST-SW-01"
+    site: "BR-EAST"
+    role: "access switch"
+    family: "cisco_ios_xe"
+    mgmt: ["ssh_cli", "snmp_v3"]
+  - name: "BR-EAST-AP-POOL"              # APs are reached THROUGH the WLC
+    site: "BR-EAST"
+    role: "wifi access points"
+    family: "wlc_managed_ap"
+    mgmt: ["wlc_ssh_cli"]
+  - name: "DC-FW-01"
+    site: "DC-NORTH"
+    role: "perimeter firewall"
+    family: "palo_alto"
+    mgmt: ["rest_api_read_token", "syslog"]
+  - name: "AUTH-RADIUS-01"
+    site: "DC-NORTH"
+    role: "RADIUS authentication server"
+    family: "linux_server"
+    mgmt: ["syslog"]
+  - name: "DC-DHCP-01"
+    site: "DC-NORTH"
+    role: "central DHCP/DNS server"
+    family: "infoblox"
+    mgmt: ["rest_api_read_token"]
+
+# ---------------------------------------------------------------------
+# 3. SOURCE BINDINGS = which adapter serves each of the 7 tools.
+#    One adapter may serve several tools; implementations live under
+#    tools/adapters/<adapter>.py and MUST return the same JSON shapes
+#    as tools/synthetic_data.py provides today.
+# ---------------------------------------------------------------------
+source_bindings:
+  get_topology:
+    adapter: "netbox_source_of_truth"    # or cdp_lldp_scrape / static_topology
+    endpoint: "https://netbox.corp/api/dcim/"
+    label: "netbox-dcim"                 # appears in every result as data_source
+  get_device_logs:
+    adapter: "syslog_collector"          # primary: collector query
+    endpoint: "https://syslog.corp/query"
+    fallback: "ssh_cli_show_logging"     # secondary: device CLI
+    devices: ["BR-EAST-RTR-01", "BR-EAST-SW-01", "DC-FW-01", "AUTH-RADIUS-01"]
+  get_interface_stats:
+    adapter: "ssh_cli"                   # show interfaces [interface]
+    command_map:
+      cisco_ios_xe: "show interfaces {interface}"
+    optional_enrichment: "snmp_ifx"      # IF-MIB counters if polling is available
+  get_routing_state:
+    adapter: "ssh_cli"
+    command_map:
+      cisco_ios_xe: "show ip route ; show ip ospf neighbor ; show ip bgp summary"
+  get_firewall_logs:
+    adapter: "panos_rest_api"            # read-only token, thlogs/deny log query
+    endpoint: "https://dc-fw-01.corp/api/"
+  get_dhcp_dns_status:
+    adapter: "infoblox_rest_api"         # scopes, utilisation, DNS service state
+    endpoint: "https://infoblox.corp/wapi/v2.12/"
+  get_recent_changes:
+    adapter: "itsm_change_feed"          # ServiceNow / Jira read-only query
+    endpoint: "https://itsm.corp/api/now/table/change_request"
+    secondary: "oxidized_config_diffs"   # config-backup timeline (read-only diff)
+
+# ---------------------------------------------------------------------
+# 4. CREDENTIALS = NAMES ONLY. Secrets live in env vars or the project
+#    vault; never in this file, never in git. The agent holds read-only
+#    credentials exclusively.
+# ---------------------------------------------------------------------
+credentials:
+  ssh_cli:        { ref: "VAULT::network-agent/ssh-readonly",   note: "AAA user, priv 1, show-commands only via TACACS+ authorisation" }
+  snmp_v3:        { ref: "ENV::SNMP_V3_RO",                     note: "SNMPv3 authPriv, read-only view" }
+  panos_rest_api: { ref: "ENV::PANOS_READ_TOKEN",               note: "read-only API role" }
+  infoblox_rest_api: { ref: "ENV::INFOBLOX_READ_TOKEN",         note: "read-only WAPI group" }
+  itsm_change_feed:  { ref: "ENV::ITSM_READ_TOKEN",             note: "read-only change_query role" }
+
+# ---------------------------------------------------------------------
+# 5. SAFETY = identical allow-lists as the hackathon build. The registry
+#    (tools/registry.py) enforces these on every plan; adapters must
+#    additionally issue ONLY the mapped read commands at the device.
+# ---------------------------------------------------------------------
+safety:
+  mode: read_only
+  command_allow_prefixes: ["show", "ping", "traceroute", "test", "get", "display", "review", "document"]
+  command_deny_regex: "(config|no |write|reload|shutdown|clear|delete|set |erase|copy|debug|upgrade|reboot|restart|commit)"
+  tool_call_budget_per_run: 10
+  max_query_range_hours: 24
+  audit: "jsonl_per_run"                 # audit/run-<id>.jsonl already emitted
+
+# ---------------------------------------------------------------------
+# 6. VALIDATION = gate every onboarding through these, in order.
+# ---------------------------------------------------------------------
+validation:
+  - "python main.py selftest"                     # same gates as the hackathon build
+  - "python -m pytest tests -q"                   # 65 tests must stay green
+  - "one live read-only query per adapter"        # e.g. get_topology(BR-EAST) via NetBox
+  - "evidence data_source labels show the real adapters"
+  - "clocks: all devices NTP-synced (correlation window is +/-120s)"

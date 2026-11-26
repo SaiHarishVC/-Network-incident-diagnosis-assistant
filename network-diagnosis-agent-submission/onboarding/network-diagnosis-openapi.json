@@ -1,0 +1,155 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Network Incident Diagnosis Assistant",
+    "description": "OpenAPI tool spec for the Network Incident Diagnosis Assistant. The Foundry agent wraps these endpoints as function tools: GET /health (pre-flight) and POST /diagnose (full evidence-grounded, read-only diagnosis with L1-L4 output contract). Host this FastAPI service on the VM or any reachable host; point the agent at its base URL.",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/diagnose": {
+      "post": {
+        "summary": "Diagnose",
+        "operationId": "diagnose_diagnose_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiagnoseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Diagnose Diagnose Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DiagnoseRequest": {
+        "properties": {
+          "incident_text": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 3,
+            "title": "Incident Text",
+            "description": "The incident report as free text"
+          },
+          "requester_tier": {
+            "type": "string",
+            "pattern": "^(L1|L2|L3|L4)$",
+            "title": "Requester Tier",
+            "default": "L1"
+          },
+          "site_scope": {
+            "type": "string",
+            "maxLength": 32,
+            "nullable": true,
+            "title": "Site Scope",
+            "description": "e.g. BR-EAST"
+          }
+        },
+        "type": "object",
+        "required": [
+          "incident_text"
+        ],
+        "title": "DiagnoseRequest"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8088",
+      "description": "Local VM API (agent host)"
+    }
+  ]
+}
