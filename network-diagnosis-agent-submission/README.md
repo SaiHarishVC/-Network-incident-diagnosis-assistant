@@ -1,6 +1,6 @@
 Network Incident Diagnosis Assistant
 
-## 1. Team and Use Case
+## 1. Use Case
 
 Network incident diagnosis assistant: playbook-driven diagnosis of branch-to-data-centre loss, WAN packet loss, VLAN authentication failure, DHCP/DNS degradation and firewall-blocked flows |
 
